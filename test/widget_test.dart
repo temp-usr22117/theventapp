@@ -27,15 +27,21 @@ void main() {
       ),
     );
 
-    // Verify Home, Post, Profile are present
+    // Verify Home, Saved, Post, Profile are present
     expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Saved'), findsOneWidget);
     expect(find.text('Post'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
+
+    // Tap Saved
+    await tester.tap(find.text('Saved'));
+    await tester.pumpAndSettle();
+    expect(selectedTab, 1);
 
     // Tap Profile
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
-    expect(selectedTab, 1);
+    expect(selectedTab, 2);
 
     // Tap Home
     await tester.tap(find.text('Home'));
@@ -89,7 +95,7 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
 
-    expect(selectedTab, 1);
+    expect(selectedTab, 2);
 
     // Now slide back to left (Home)
     final gestureBack = await tester.startGesture(rightDestination);
@@ -101,10 +107,11 @@ void main() {
 
     expect(selectedTab, 0);
 
-    // Slide onto center (Post) and release
+    // Slide onto the Post slot (third of four) and release
+    final postSlot = Offset(center.dx + 40, center.dy);
     final gestureCenter = await tester.startGesture(leftOrigin);
     await tester.pump();
-    await gestureCenter.moveTo(center);
+    await gestureCenter.moveTo(postSlot);
     await tester.pumpAndSettle();
     await gestureCenter.up();
     await tester.pumpAndSettle();

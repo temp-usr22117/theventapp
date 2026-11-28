@@ -127,6 +127,16 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
     return '${(difference.inDays / 7).floor()}w ago';
   }
 
+  Future<void> _toggleSave() async {
+    final post = widget.post;
+    final target = !post.isSaved;
+    setState(() => post.isSaved = target);
+    final result = await _postService.setSaved(post, target);
+    if (!mounted) return;
+    setState(() => post.isSaved = result);
+    showSaveSnackBar(context, saved: result, failed: result != target);
+  }
+
   Future<void> _editPost() async {
     final saved = await PostScreen.openEditor(context, widget.post);
     if (saved && mounted) setState(() {});
@@ -246,6 +256,18 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
           ),
         ),
         actions: [
+          IconButton(
+            icon: Icon(
+              widget.post.isSaved
+                  ? Icons.bookmark_rounded
+                  : Icons.bookmark_border_rounded,
+              color: widget.post.isSaved
+                  ? AppColors.accent
+                  : AppColors.textSecondary,
+            ),
+            tooltip: widget.post.isSaved ? 'Remove from saved' : 'Save vent',
+            onPressed: _toggleSave,
+          ),
           if (FirebaseAuth.instance.currentUser?.uid == widget.post.userId)
             IconButton(
               icon: const Icon(

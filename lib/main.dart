@@ -9,6 +9,7 @@ import 'screens/home_screen.dart';
 import 'screens/post_screen.dart';
 import 'screens/post_details_screen.dart';
 import 'screens/profile_screen.dart';
+import 'screens/saved_screen.dart';
 import 'screens/about_screen.dart';
 import 'screens/report_bug_screen.dart';
 import 'widgets/floating_nav_bar.dart';
@@ -157,10 +158,16 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
+  // Tabs: 0 Home, 1 Saved, 2 Profile, 3 About, 4 Report Bug.
+  // On mobile, 0-2 are swipeable pages; 3-4 are pushed as routes.
+  static const int _savedTab = 1;
+  static const int _lastPageTab = 2;
+
   int _currentIndex = 0;
   bool _isSidebarCollapsed = false;
   late final PageController _pageController;
   final GlobalKey<HomeScreenState> _homeKey = GlobalKey<HomeScreenState>();
+  final GlobalKey<SavedScreenState> _savedKey = GlobalKey<SavedScreenState>();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
@@ -200,12 +207,14 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       setState(() => _currentIndex = index);
       if (index == 0) {
         _homeKey.currentState?.loadPosts();
+      } else if (index == _savedTab) {
+        _savedKey.currentState?.loadSaved();
       }
       return;
     }
 
     // On Mobile:
-    if (index == 0 || index == 1) {
+    if (index <= _lastPageTab) {
       if (_currentIndex == index) return;
       setState(() => _currentIndex = index);
       _pageController.animateToPage(
@@ -215,10 +224,12 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       );
       if (index == 0) {
         _homeKey.currentState?.loadPosts();
+      } else if (index == _savedTab) {
+        _savedKey.currentState?.loadSaved();
       }
-    } else if (index == 2) {
-      Navigator.pushNamed(context, '/about');
     } else if (index == 3) {
+      Navigator.pushNamed(context, '/about');
+    } else if (index == 4) {
       Navigator.pushNamed(context, '/report-bug');
     }
   }
@@ -320,6 +331,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                 index: _currentIndex,
                 children: [
                   HomeScreen(key: _homeKey, onPostTap: _onPostTap),
+                  SavedScreen(key: _savedKey),
                   const ProfileScreen(),
                   const AboutScreen(),
                   const ReportBugScreen(),
@@ -347,10 +359,16 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         controller: _pageController,
         physics: const BouncingScrollPhysics(),
         onPageChanged: (index) {
+          // Swiping onto Saved refreshes it (taps already refresh in
+          // _onTabSelected, which sets _currentIndex before animating).
+          if (index == _savedTab && _currentIndex != _savedTab) {
+            _savedKey.currentState?.loadSaved();
+          }
           setState(() => _currentIndex = index);
         },
         children: [
           HomeScreen(key: _homeKey, onPostTap: _onPostTap),
+          SavedScreen(key: _savedKey),
           const ProfileScreen(),
         ],
       ),
@@ -360,7 +378,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
           child: ModernFloatingNavBar(
-            currentIndex: _currentIndex > 1 ? 0 : _currentIndex,
+            currentIndex: _currentIndex > _lastPageTab ? 0 : _currentIndex,
             onTabSelected: _onTabSelected,
             onPostTap: _onPostTap,
           ),

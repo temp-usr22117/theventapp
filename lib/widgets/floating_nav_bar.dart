@@ -7,7 +7,7 @@ import '../theme/app_colors.dart';
 ///
 /// Features:
 /// - Rounded pill/capsule shape with glassmorphism (BackdropFilter blur)
-/// - 3 functions: Home, Post (Create new post in the center), and Profile
+/// - 4 slots: Home, Saved, Post (create a new vent), and Profile
 /// - Interactive sliding gesture: users can slide/drag their finger across the bar
 ///   to smoothly navigate between tabs with haptic feedback
 /// - Animated sliding indicator pill that glides behind the active tab
@@ -30,6 +30,17 @@ class ModernFloatingNavBar extends StatefulWidget {
 
 class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
     with SingleTickerProviderStateMixin {
+  /// Tab index shown in each slot, left to right; null is the Post button.
+  /// Tabs: 0 = Home, 1 = Saved, 2 = Profile.
+  static const List<int?> _slotTabs = [0, 1, null, 2];
+  static const int _postSlot = 2;
+
+  static int _slotOfTab(int tab) {
+    final slot = _slotTabs.indexOf(tab);
+    return slot == -1 ? 0 : slot;
+  }
+
+  /// Slot currently under the finger while dragging.
   int? _hoveredIndex;
   bool _isDragging = false;
   bool _isPostPressed = false;
@@ -39,14 +50,8 @@ class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
     final dx = details.localPosition.dx.clamp(0.0, totalWidth);
     final ratio = dx / totalWidth;
 
-    int newHovered;
-    if (ratio < 0.33) {
-      newHovered = 0; // Home
-    } else if (ratio < 0.67) {
-      newHovered = 1; // Post
-    } else {
-      newHovered = 2; // Profile
-    }
+    final newHovered =
+        (ratio * _slotTabs.length).floor().clamp(0, _slotTabs.length - 1);
 
     if (newHovered != _hoveredIndex) {
       HapticFeedback.selectionClick();
@@ -54,17 +59,16 @@ class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
         _hoveredIndex = newHovered;
       });
 
-      // If user drags onto Home or Profile, switch active tab smoothly
-      if (newHovered == 0 && widget.currentIndex != 0) {
-        widget.onTabSelected(0);
-      } else if (newHovered == 2 && widget.currentIndex != 1) {
-        widget.onTabSelected(1);
+      // Dragging onto a tab switches to it smoothly
+      final tab = _slotTabs[newHovered];
+      if (tab != null && widget.currentIndex != tab) {
+        widget.onTabSelected(tab);
       }
     }
   }
 
   void _handleDragEnd() {
-    if (_hoveredIndex == 1) {
+    if (_hoveredIndex == _postSlot) {
       HapticFeedback.mediumImpact();
       widget.onPostTap();
     }
@@ -76,7 +80,7 @@ class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
 
   @override
   Widget build(BuildContext context) {
-    // Effective active tab for the sliding indicator (0 = Home, 1 = Profile)
+    // Effective active tab for the sliding indicator (0 Home, 1 Saved, 2 Profile)
     final activeTab = widget.currentIndex;
 
     return Align(
@@ -89,7 +93,7 @@ class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
           child: LayoutBuilder(
           builder: (context, constraints) {
             final totalWidth = constraints.maxWidth;
-            final itemWidth = totalWidth / 3;
+            final itemWidth = totalWidth / _slotTabs.length;
 
             return GestureDetector(
               onHorizontalDragStart: (details) {
@@ -145,9 +149,7 @@ class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
                         AnimatedPositioned(
                           duration: const Duration(milliseconds: 280),
                           curve: Curves.easeOutCubic,
-                          left: activeTab == 0
-                              ? 6.0
-                              : totalWidth - itemWidth + 6.0,
+                          left: _slotOfTab(activeTab) * itemWidth + 6.0,
                           top: 8.0,
                           bottom: 8.0,
                           width: itemWidth - 12.0,
@@ -182,23 +184,39 @@ class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
                               ),
                             ),
 
-                            // 2. Center Post Action Button
+                            // 2. Saved Tab
+                            Expanded(
+                              child: _buildNavItem(
+                                index: 1,
+                                label: 'Saved',
+                                icon: Icons.bookmark_border_rounded,
+                                activeIcon: Icons.bookmark_rounded,
+                                isSelected: activeTab == 1,
+                                isHovered: _isDragging && _hoveredIndex == 1,
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  widget.onTabSelected(1);
+                                },
+                              ),
+                            ),
+
+                            // 3. Post Action Button
                             Expanded(
                               child: _buildCenterPostButton(),
                             ),
 
-                            // 3. Profile Tab
+                            // 4. Profile Tab
                             Expanded(
                               child: _buildNavItem(
-                                index: 2,
+                                index: 3,
                                 label: 'Profile',
                                 icon: Icons.person_outline_rounded,
                                 activeIcon: Icons.person_rounded,
-                                isSelected: activeTab == 1,
-                                isHovered: _isDragging && _hoveredIndex == 2,
+                                isSelected: activeTab == 2,
+                                isHovered: _isDragging && _hoveredIndex == 3,
                                 onTap: () {
                                   HapticFeedback.lightImpact();
-                                  widget.onTabSelected(1);
+                                  widget.onTabSelected(2);
                                 },
                               ),
                             ),
@@ -267,7 +285,7 @@ class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
   }
 
   Widget _buildCenterPostButton() {
-    final isHovered = _isDragging && _hoveredIndex == 1;
+    final isHovered = _isDragging && _hoveredIndex == _postSlot;
 
     return GestureDetector(
       onTapDown: (_) => setState(() => _isPostPressed = true),
@@ -277,7 +295,11 @@ class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
         widget.onPostTap();
       },
       onTapCancel: () => setState(() => _isPostPressed = false),
-      child: Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Center(
+        child: FittedBox(
+        fit: BoxFit.scaleDown,
         child: AnimatedScale(
           scale: _isPostPressed || isHovered ? 0.92 : 1.0,
           duration: const Duration(milliseconds: 150),
@@ -321,6 +343,8 @@ class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
               ],
             ),
           ),
+        ),
+        ),
         ),
       ),
     );

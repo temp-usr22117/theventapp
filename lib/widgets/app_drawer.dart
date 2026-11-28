@@ -83,18 +83,24 @@ class AppDrawer extends StatelessWidget {
                   _buildTile(
                     context,
                     index: 1,
+                    icon: Icons.bookmark_rounded,
+                    title: 'Saved',
+                  ),
+                  _buildTile(
+                    context,
+                    index: 2,
                     icon: Icons.person_rounded,
                     title: 'My Profile',
                   ),
                   _buildTile(
                     context,
-                    index: 2,
+                    index: 3,
                     icon: Icons.info_rounded,
                     title: 'About TheVent',
                   ),
                   _buildTile(
                     context,
-                    index: 3,
+                    index: 4,
                     icon: Icons.bug_report_rounded,
                     title: 'Report Bug',
                   ),

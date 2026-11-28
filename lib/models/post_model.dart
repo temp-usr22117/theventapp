@@ -6,6 +6,9 @@ class PostModel {
   String content;
   int likesCount;
   bool isLiked;
+
+  /// Whether the current user has bookmarked this vent.
+  bool isSaved;
   final DateTime createdAt;
   final String username;
   final String? profilePictureUrl;
@@ -22,6 +25,7 @@ class PostModel {
     required this.content,
     required this.likesCount,
     this.isLiked = false,
+    this.isSaved = false,
     required this.createdAt,
     required this.username,
     this.profilePictureUrl,
@@ -36,6 +40,7 @@ class PostModel {
       content: map['content'],
       likesCount: map['likes_count'] ?? 0,
       isLiked: map['is_liked'] ?? false,
+      isSaved: map['is_saved'] ?? false,
       createdAt: DateTime.parse(map['created_at']),
       username: map['users']['username'],
       profilePictureUrl: map['users']['profile_picture_url'],
