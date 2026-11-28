@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/responsive.dart';
 import '../utils/time_ago.dart';
 import '../theme/app_colors.dart';
 
@@ -112,4 +113,44 @@ class VentOwnerMenu extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Brief confirmation after bookmarking / un-bookmarking a vent.
+/// Shows an error instead when [failed] is true. Pass [onUndo] to offer Undo.
+void showSaveSnackBar(
+  BuildContext context, {
+  required bool saved,
+  bool failed = false,
+  VoidCallback? onUndo,
+}) {
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(
+        failed
+            ? 'Could not update saved vents. Please try again.'
+            : saved
+                ? 'Vent saved'
+                : 'Removed from saved',
+      ),
+      backgroundColor: failed ? AppColors.error : AppColors.surfaceHigh,
+      behavior: SnackBarBehavior.floating,
+      // Keep clear of the floating bottom nav bar on mobile.
+      margin: EdgeInsets.only(
+        bottom: Responsive.isWide(context) ? 20.0 : 100.0,
+        left: 16.0,
+        right: 16.0,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      duration: Duration(seconds: onUndo != null ? 4 : 2),
+      action: onUndo == null || failed
+          ? null
+          : SnackBarAction(
+              label: 'Undo',
+              textColor: AppColors.accent,
+              onPressed: onUndo,
+            ),
+    ),
+  );
 }

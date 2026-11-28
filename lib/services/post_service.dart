@@ -21,9 +21,52 @@ class PostService {
   String? _isoOrNull(dynamic value) =>
       value is Timestamp ? value.toDate().toIso8601String() : null;
 
+  CollectionReference<Map<String, dynamic>> _savedRef(String uid) =>
+      _db.collection('users').doc(uid).collection('saved');
+
+  /// Builds a [PostModel] from a post document, resolving whether the
+  /// current user has liked it.
+  Future<PostModel> _toPostModel(
+    DocumentSnapshot<Map<String, dynamic>> doc, {
+    required String? currentUserId,
+    required bool isSaved,
+  }) async {
+    final data = doc.data() ?? const <String, dynamic>{};
+
+    bool isLiked = false;
+    if (currentUserId != null) {
+      final likeDoc = await doc.reference
+          .collection('likes')
+          .doc(currentUserId)
+          .get();
+      isLiked = likeDoc.exists;
+    }
+
+    final createdAt = data['created_at'] is Timestamp
+        ? (data['created_at'] as Timestamp).toDate().toIso8601String()
+        : DateTime.now().toIso8601String();
+
+    return PostModel.fromMap({
+      'id': doc.id,
+      'content': data['content'] ?? '',
+      'user_id': data['user_id'] ?? '',
+      'likes_count': data['likes_count'] ?? 0,
+      'created_at': createdAt,
+      'mood': data['mood'],
+      'edited_at': _isoOrNull(data['edited_at']),
+      'users': {
+        'username': data['username'] ?? 'Unknown',
+        'profile_picture_url': data['profile_picture_url'],
+      },
+      'is_liked': isLiked,
+      'is_saved': isSaved,
+    });
+  }
+
   Future<List<PostModel>> getPosts() async {
     try {
       final currentUserId = await _getCurrentUserId();
+      final savedIds = await getSavedPostIds();
 
       final snapshot = await _db
           .collection('posts')
@@ -31,43 +74,13 @@ class PostService {
           .get();
 
       final posts = <PostModel>[];
-
       for (final doc in snapshot.docs) {
-        final data = doc.data();
-
-        bool isLiked = false;
-        if (currentUserId != null) {
-          final likeDoc = await _db
-              .collection('posts')
-              .doc(doc.id)
-              .collection('likes')
-              .doc(currentUserId)
-              .get();
-          isLiked = likeDoc.exists;
-        }
-
-        final createdAt = data['created_at'] is Timestamp
-            ? (data['created_at'] as Timestamp).toDate().toIso8601String()
-            : DateTime.now().toIso8601String();
-
-        posts.add(
-          PostModel.fromMap({
-            'id': doc.id,
-            'content': data['content'] ?? '',
-            'user_id': data['user_id'] ?? '',
-            'likes_count': data['likes_count'] ?? 0,
-            'created_at': createdAt,
-            'mood': data['mood'],
-            'edited_at': _isoOrNull(data['edited_at']),
-            'users': {
-              'username': data['username'] ?? 'Unknown',
-              'profile_picture_url': data['profile_picture_url'],
-            },
-            'is_liked': isLiked,
-          }),
-        );
+        posts.add(await _toPostModel(
+          doc,
+          currentUserId: currentUserId,
+          isSaved: savedIds.contains(doc.id),
+        ));
       }
-
       return posts;
     } catch (_) {
       return [];
@@ -78,6 +91,7 @@ class PostService {
   Future<List<PostModel>> getUserPosts(String userId) async {
     try {
       final currentUserId = await _getCurrentUserId();
+      final savedIds = await getSavedPostIds();
 
       final snapshot = await _db
           .collection('posts')
@@ -85,41 +99,12 @@ class PostService {
           .get();
 
       final posts = <PostModel>[];
-
       for (final doc in snapshot.docs) {
-        final data = doc.data();
-
-        bool isLiked = false;
-        if (currentUserId != null) {
-          final likeDoc = await _db
-              .collection('posts')
-              .doc(doc.id)
-              .collection('likes')
-              .doc(currentUserId)
-              .get();
-          isLiked = likeDoc.exists;
-        }
-
-        final createdAt = data['created_at'] is Timestamp
-            ? (data['created_at'] as Timestamp).toDate().toIso8601String()
-            : DateTime.now().toIso8601String();
-
-        posts.add(
-          PostModel.fromMap({
-            'id': doc.id,
-            'content': data['content'] ?? '',
-            'user_id': data['user_id'] ?? '',
-            'likes_count': data['likes_count'] ?? 0,
-            'created_at': createdAt,
-            'mood': data['mood'],
-            'edited_at': _isoOrNull(data['edited_at']),
-            'users': {
-              'username': data['username'] ?? 'Unknown',
-              'profile_picture_url': data['profile_picture_url'],
-            },
-            'is_liked': isLiked,
-          }),
-        );
+        posts.add(await _toPostModel(
+          doc,
+          currentUserId: currentUserId,
+          isSaved: savedIds.contains(doc.id),
+        ));
       }
 
       // Sort by newest first
@@ -127,6 +112,76 @@ class PostService {
       return posts;
     } catch (_) {
       return [];
+    }
+  }
+
+  /// IDs of the vents the current user has bookmarked (empty if signed out).
+  Future<Set<String>> getSavedPostIds() async {
+    try {
+      final uid = await _getCurrentUserId();
+      if (uid == null) return {};
+      final snapshot = await _savedRef(uid).get();
+      return snapshot.docs.map((d) => d.id).toSet();
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// The current user's bookmarked vents, most recently saved first.
+  /// Vents that were deleted since saving are skipped and their bookmark
+  /// is cleaned up.
+  Future<List<PostModel>> getSavedPosts() async {
+    try {
+      final uid = await _getCurrentUserId();
+      if (uid == null) return [];
+
+      final savedSnap =
+          await _savedRef(uid).orderBy('saved_at', descending: true).get();
+
+      final postDocs = await Future.wait(
+        savedSnap.docs.map((s) => _db.collection('posts').doc(s.id).get()),
+      );
+
+      final posts = <PostModel>[];
+      for (var i = 0; i < postDocs.length; i++) {
+        final doc = postDocs[i];
+        if (!doc.exists) {
+          // The vent was deleted by its author; drop the stale bookmark.
+          savedSnap.docs[i].reference.delete().catchError((_) {});
+          continue;
+        }
+        posts.add(await _toPostModel(doc, currentUserId: uid, isSaved: true));
+      }
+      return posts;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Bookmarks or un-bookmarks [post] for the current user.
+  /// Returns the resulting saved state (unchanged if the write failed).
+  Future<bool> toggleSave(PostModel post) => setSaved(post, !post.isSaved);
+
+  /// Sets the bookmark state of [post] to [saved]. Returns the resulting
+  /// state: [saved] on success, `!saved` if the write failed. Safe to call
+  /// after optimistically updating `post.isSaved`.
+  Future<bool> setSaved(PostModel post, bool saved) async {
+    try {
+      final uid = await _getCurrentUserId();
+      if (uid == null) return !saved;
+
+      final ref = _savedRef(uid).doc(post.id);
+      if (saved) {
+        await ref.set({
+          'post_id': post.id,
+          'saved_at': FieldValue.serverTimestamp(),
+        });
+      } else {
+        await ref.delete();
+      }
+      return saved;
+    } catch (_) {
+      return !saved;
     }
   }
 
