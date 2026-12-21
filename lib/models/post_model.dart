@@ -5,10 +5,14 @@ class PostModel {
   final String userId;
   String content;
   int likesCount;
+  int replyCount;
   bool isLiked;
 
   /// Whether the current user has bookmarked this vent.
   bool isSaved;
+
+  /// Set server-side / by moderators to hide a vent from public feeds.
+  bool isHidden;
   final DateTime createdAt;
   final String username;
   final String? profilePictureUrl;
@@ -24,8 +28,10 @@ class PostModel {
     required this.userId,
     required this.content,
     required this.likesCount,
+    this.replyCount = 0,
     this.isLiked = false,
     this.isSaved = false,
+    this.isHidden = false,
     required this.createdAt,
     required this.username,
     this.profilePictureUrl,
@@ -39,8 +45,10 @@ class PostModel {
       userId: map['user_id'],
       content: map['content'],
       likesCount: map['likes_count'] ?? 0,
+      replyCount: (map['reply_count'] as num?)?.toInt() ?? 0,
       isLiked: map['is_liked'] ?? false,
       isSaved: map['is_saved'] ?? false,
+      isHidden: map['is_hidden'] == true,
       createdAt: DateTime.parse(map['created_at']),
       username: map['users']['username'],
       profilePictureUrl: map['users']['profile_picture_url'],

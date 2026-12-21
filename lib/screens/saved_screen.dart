@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import '../models/post_model.dart';
+import '../services/moderation_service.dart';
 import '../services/post_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/responsive.dart';
 import '../utils/time_ago.dart';
+import '../widgets/safety_widgets.dart';
 import '../widgets/vent_card.dart';
 import '../widgets/vent_widgets.dart';
 
@@ -17,6 +19,7 @@ class SavedScreen extends StatefulWidget {
 
 class SavedScreenState extends State<SavedScreen> {
   final PostService _postService = PostService();
+  final ModerationService _moderationService = ModerationService();
   List<PostModel> _posts = [];
   bool _isLoading = true;
 
@@ -31,12 +34,76 @@ class SavedScreenState extends State<SavedScreen> {
 
   Future<void> _loadSaved({bool showSpinner = true}) async {
     if (showSpinner) setState(() => _isLoading = true);
-    final posts = await _postService.getSavedPosts();
+    final filters = await Future.wait([
+      _moderationService.getBlockedUserIds(),
+      _moderationService.getReportedKeys(),
+    ]);
+    final posts = await _postService.getSavedPosts(
+      blockedUserIds: filters[0],
+      reportedKeys: filters[1],
+    );
     if (!mounted) return;
     setState(() {
       _posts = posts;
       _isLoading = false;
     });
+  }
+
+  Future<void> _reportPost(PostModel post) async {
+    final submission = await showReportSheet(context, targetLabel: 'vent');
+    if (submission == null || !mounted) return;
+
+    final result = await _moderationService.reportContent(
+      targetType: 'post',
+      postId: post.id,
+      targetUserId: post.userId,
+      reason: submission.reason,
+      details: submission.details,
+    );
+    if (!mounted) return;
+
+    if (result['success'] == true) {
+      setState(() => _posts.removeWhere((p) => p.id == post.id));
+      showSafetySnackBar(
+        context,
+        result['message'] as String,
+        actionLabel: 'Block',
+        onAction: () => _blockAuthor(post, confirm: false),
+      );
+    } else {
+      showSafetySnackBar(
+        context,
+        result['message'] as String,
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _blockAuthor(PostModel post, {bool confirm = true}) async {
+    if (confirm) {
+      final confirmed = await showConfirmBlockDialog(
+        context,
+        username: post.username,
+      );
+      if (!confirmed || !mounted) return;
+    }
+
+    final ok = await _moderationService.blockUser(
+      targetUserId: post.userId,
+      username: post.username,
+    );
+    if (!mounted) return;
+
+    if (ok) {
+      setState(() => _posts.removeWhere((p) => p.userId == post.userId));
+      showSafetySnackBar(context, 'Blocked ${post.username}.');
+    } else {
+      showSafetySnackBar(
+        context,
+        'Could not block user. Please try again.',
+        isError: true,
+      );
+    }
   }
 
   Future<void> _toggleLike(PostModel post) async {
@@ -171,6 +238,8 @@ class SavedScreenState extends State<SavedScreen> {
                               onTap: () => _openDetails(post),
                               onLikeTap: () => _toggleLike(post),
                               onSaveTap: () => _unsave(post),
+                              onReportTap: () => _reportPost(post),
+                              onBlockTap: () => _blockAuthor(post),
                             );
                           },
                         ),
