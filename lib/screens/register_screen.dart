@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/auth_service.dart';
 import '../theme/app_colors.dart';
+import '../widgets/safety_widgets.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -17,6 +18,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _confirmPasswordController = TextEditingController();
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+  bool _acceptedGuidelines = false;
   bool _isLoading = false;
   String? _errorMessage;
   XFile? _profileImage;
@@ -58,6 +60,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     if (password != confirmPassword) {
       setState(() => _errorMessage = 'Passwords do not match');
+      return;
+    }
+
+    if (!_acceptedGuidelines) {
+      setState(
+        () => _errorMessage = 'Please accept the Community Guidelines to join',
+      );
       return;
     }
 
@@ -314,7 +323,54 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: Checkbox(
+                value: _acceptedGuidelines,
+                activeColor: AppColors.accent,
+                checkColor: AppColors.onAccent,
+                side: const BorderSide(color: AppColors.textMuted),
+                onChanged: (value) {
+                  setState(() => _acceptedGuidelines = value ?? false);
+                },
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text(
+                    'I agree to the ',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => showCommunityGuidelinesDialog(context),
+                    child: const Text(
+                      'Community Guidelines',
+                      style: TextStyle(
+                        color: AppColors.accent,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.underline,
+                        decorationColor: AppColors.accent,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
         SizedBox(
           width: double.infinity,
           height: 52,

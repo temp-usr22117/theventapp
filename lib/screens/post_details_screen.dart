@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/post_model.dart';
 import '../models/reply_model.dart';
+import '../services/moderation_service.dart';
 import '../services/post_service.dart';
 import '../utils/avatar_helper.dart';
+import '../utils/safety_helper.dart';
 import '../widgets/mood_widgets.dart';
+import '../widgets/safety_widgets.dart';
 import '../widgets/vent_widgets.dart';
 import 'post_screen.dart';
 import '../theme/app_colors.dart';
@@ -20,11 +23,13 @@ class PostDetailsScreen extends StatefulWidget {
 
 class _PostDetailsScreenState extends State<PostDetailsScreen> {
   final PostService _postService = PostService();
+  final ModerationService _moderationService = ModerationService();
   final _replyController = TextEditingController();
   final _scrollController = ScrollController();
   List<ReplyModel> _replies = [];
   bool _isLoadingReplies = true;
   bool _isSubmittingReply = false;
+  bool _showSelfHarmBanner = false;
   late int _likesCount;
 
   @override
@@ -43,11 +48,111 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
 
   Future<void> _loadReplies() async {
     setState(() => _isLoadingReplies = true);
-    final replies = await _postService.getReplies(widget.post.id);
+    final results = await Future.wait([
+      _postService.getReplies(widget.post.id),
+      _moderationService.getBlockedUserIds(),
+      _moderationService.getReportedKeys(),
+    ]);
+    final allReplies = results[0] as List<ReplyModel>;
+    final blockedIds = results[1] as Set<String>;
+    final reportedKeys = results[2] as Set<String>;
+
+    final visibleReplies = allReplies.where((reply) {
+      if (blockedIds.contains(reply.userId)) return false;
+      final key = ModerationService.reportKey(
+        postId: widget.post.id,
+        replyId: reply.id,
+      );
+      if (reportedKeys.contains(key)) return false;
+      return true;
+    }).toList();
+
+    if (!mounted) return;
     setState(() {
-      _replies = replies;
+      _replies = visibleReplies;
+      widget.post.replyCount = allReplies.length;
       _isLoadingReplies = false;
     });
+  }
+
+  Future<void> _reportPost() async {
+    final submission = await showReportSheet(context, targetLabel: 'vent');
+    if (submission == null || !mounted) return;
+
+    final result = await _moderationService.reportContent(
+      targetType: 'post',
+      postId: widget.post.id,
+      targetUserId: widget.post.userId,
+      reason: submission.reason,
+      details: submission.details,
+    );
+    if (!mounted) return;
+
+    _showMessage(result['message'] as String);
+    if (result['success'] == true) {
+      Navigator.pop(context, true);
+    }
+  }
+
+  Future<void> _blockPostAuthor() async {
+    final confirmed = await showConfirmBlockDialog(
+      context,
+      username: widget.post.username,
+    );
+    if (!confirmed || !mounted) return;
+
+    final ok = await _moderationService.blockUser(
+      targetUserId: widget.post.userId,
+      username: widget.post.username,
+    );
+    if (!mounted) return;
+
+    if (ok) {
+      Navigator.pop(context, true);
+    } else {
+      _showMessage('Could not block user. Please try again.');
+    }
+  }
+
+  Future<void> _reportReply(ReplyModel reply) async {
+    final submission = await showReportSheet(context, targetLabel: 'reply');
+    if (submission == null || !mounted) return;
+
+    final result = await _moderationService.reportContent(
+      targetType: 'reply',
+      postId: widget.post.id,
+      replyId: reply.id,
+      targetUserId: reply.userId,
+      reason: submission.reason,
+      details: submission.details,
+    );
+    if (!mounted) return;
+
+    if (result['success'] == true) {
+      setState(() => _replies.removeWhere((r) => r.id == reply.id));
+    }
+    _showMessage(result['message'] as String);
+  }
+
+  Future<void> _blockReplyAuthor(ReplyModel reply) async {
+    final confirmed = await showConfirmBlockDialog(
+      context,
+      username: reply.username,
+    );
+    if (!confirmed || !mounted) return;
+
+    final ok = await _moderationService.blockUser(
+      targetUserId: reply.userId,
+      username: reply.username,
+    );
+    if (!mounted) return;
+
+    if (ok) {
+      setState(() => _replies.removeWhere((r) => r.userId == reply.userId));
+      _showMessage('Blocked ${reply.username}.');
+    } else {
+      _showMessage('Could not block user. Please try again.');
+    }
   }
 
   Future<void> _likePost() async {
@@ -89,6 +194,7 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
 
     if (result['success']) {
       _replyController.clear();
+      setState(() => _showSelfHarmBanner = false);
       FocusScope.of(context).unfocus();
       await _loadReplies();
       // Scroll to bottom to see new reply
@@ -285,6 +391,15 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
               ),
               tooltip: 'Delete Vent',
               onPressed: _confirmDeletePost,
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: VentMoreMenu(
+                iconColor: AppColors.textSecondary,
+                onReport: _reportPost,
+                onBlock: _blockPostAuthor,
+              ),
             ),
         ],
       ),
@@ -530,6 +645,13 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
                                   constraints: const BoxConstraints(),
                                   padding: EdgeInsets.zero,
                                   onPressed: () => _confirmDeleteReply(reply),
+                                )
+                              else
+                                VentMoreMenu(
+                                  tooltip: 'Reply options',
+                                  iconSize: 18,
+                                  onReport: () => _reportReply(reply),
+                                  onBlock: () => _blockReplyAuthor(reply),
                                 ),
                             ],
                           ),
@@ -551,6 +673,15 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
               ],
             ),
           ),
+
+          // Compassionate support notice if the draft mentions self-harm
+          if (_showSelfHarmBanner)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: SelfHarmSupportBanner(
+                onGetHelp: () => showSupportResourcesDialog(context),
+              ),
+            ),
 
           // Reply Input Box at Bottom
           Container(
@@ -575,11 +706,20 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
                 Expanded(
                   child: TextField(
                     controller: _replyController,
+                    maxLength: 500,
+                    onChanged: (value) {
+                      final hasSignal =
+                          SafetyHelper.containsSelfHarmSignal(value);
+                      if (hasSignal != _showSelfHarmBanner) {
+                        setState(() => _showSelfHarmBanner = hasSignal);
+                      }
+                    },
                     style: const TextStyle(
                       color: AppColors.textPrimary,
                       fontSize: 14,
                     ),
                     decoration: InputDecoration(
+                      counterText: '',
                       hintText: 'Write a reply...',
                       hintStyle: const TextStyle(
                         color: AppColors.textSecondary,

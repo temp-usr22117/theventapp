@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'report_bug_screen.dart';
 import '../theme/app_colors.dart';
+import '../widgets/safety_widgets.dart';
 
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
@@ -254,6 +255,30 @@ class AboutScreen extends StatelessWidget {
                 children: [
                   _buildLinkTile(
                     context: context,
+                    icon: Icons.shield_outlined,
+                    title: 'Community Guidelines & Privacy',
+                    onTap: () => showCommunityGuidelinesDialog(context),
+                    isFirst: true,
+                    isLast: false,
+                  ),
+                  const Divider(
+                    color: AppColors.border,
+                    height: 1,
+                  ),
+                  _buildLinkTile(
+                    context: context,
+                    icon: Icons.block_rounded,
+                    title: 'Blocked Users',
+                    onTap: () => showBlockedUsersSheet(context),
+                    isFirst: false,
+                    isLast: false,
+                  ),
+                  const Divider(
+                    color: AppColors.border,
+                    height: 1,
+                  ),
+                  _buildLinkTile(
+                    context: context,
                     icon: Icons.code,
                     title: 'GitHub Repository',
                     onTap: () async {
@@ -267,7 +292,7 @@ class AboutScreen extends StatelessWidget {
                         );
                       }
                     },
-                    isFirst: true,
+                    isFirst: false,
                     isLast: false,
                   ),
                   const Divider(

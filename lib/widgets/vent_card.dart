@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/post_model.dart';
@@ -6,13 +7,15 @@ import '../theme/app_colors.dart';
 import '../utils/avatar_helper.dart';
 import '../utils/feed_query.dart';
 import 'mood_widgets.dart';
+import 'safety_widgets.dart';
 import 'vent_widgets.dart';
 
 /// Feed-style vent card (hover highlight, like / reply / save / share row,
-/// mood + edited badges, and an owner Edit/Delete menu).
+/// mood + edited badges, owner Edit/Delete menu, and non-owner Report/Block menu).
 ///
 /// Optional callbacks hide their controls when null: the owner menu needs
-/// [onEditTap] or [onDeleteTap], and the bookmark button needs [onSaveTap].
+/// [onEditTap] or [onDeleteTap], the non-owner menu needs [onReportTap] or
+/// [onBlockTap], and the bookmark button needs [onSaveTap].
 class VentCard extends StatefulWidget {
   final PostModel post;
   final String timeAgo;
@@ -23,6 +26,12 @@ class VentCard extends StatefulWidget {
   final VoidCallback? onEditTap;
   final VoidCallback? onMoodTap;
   final VoidCallback? onSaveTap;
+  final VoidCallback? onReportTap;
+  final VoidCallback? onBlockTap;
+
+  /// Optional override for ownership checks (defaults to comparing the signed-in
+  /// Firebase user against `post.userId`).
+  final bool? isOwner;
 
   const VentCard({
     super.key,
@@ -35,6 +44,9 @@ class VentCard extends StatefulWidget {
     this.onEditTap,
     this.onMoodTap,
     this.onSaveTap,
+    this.onReportTap,
+    this.onBlockTap,
+    this.isOwner,
   });
 
   @override
@@ -47,6 +59,9 @@ class _VentCardState extends State<VentCard> {
   @override
   Widget build(BuildContext context) {
     final post = widget.post;
+    final currentUid =
+        Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser?.uid : null;
+    final isOwner = widget.isOwner ?? (currentUid == post.userId);
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -154,12 +169,19 @@ class _VentCardState extends State<VentCard> {
                   ],
                   if ((widget.onEditTap != null ||
                           widget.onDeleteTap != null) &&
-                      FirebaseAuth.instance.currentUser?.uid ==
-                          post.userId) ...[
+                      isOwner) ...[
                     const SizedBox(width: 4),
                     VentOwnerMenu(
                       onEdit: () => widget.onEditTap?.call(),
                       onDelete: () => widget.onDeleteTap?.call(),
+                    ),
+                  ] else if ((widget.onReportTap != null ||
+                          widget.onBlockTap != null) &&
+                      !isOwner) ...[
+                    const SizedBox(width: 4),
+                    VentMoreMenu(
+                      onReport: widget.onReportTap,
+                      onBlock: widget.onBlockTap,
                     ),
                   ],
                 ],
@@ -238,22 +260,24 @@ class _VentCardState extends State<VentCard> {
                   InkWell(
                     onTap: widget.onTap,
                     borderRadius: BorderRadius.circular(8),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 4,
                       ),
                       child: Row(
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.chat_bubble_outline_rounded,
                             color: AppColors.textSecondary,
                             size: 18,
                           ),
-                          SizedBox(width: 6),
+                          const SizedBox(width: 6),
                           Text(
-                            'Replies',
-                            style: TextStyle(
+                            post.replyCount > 0
+                                ? '${post.replyCount}'
+                                : 'Replies',
+                            style: const TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 13,
                             ),

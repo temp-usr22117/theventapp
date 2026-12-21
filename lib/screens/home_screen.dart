@@ -1,13 +1,16 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/mood.dart';
 import '../models/post_model.dart';
+import '../services/moderation_service.dart';
 import '../services/post_service.dart';
 import '../utils/avatar_helper.dart';
 import '../utils/feed_query.dart';
 import '../utils/responsive.dart';
 import '../widgets/feed_controls.dart';
 import '../widgets/mood_widgets.dart';
+import '../widgets/safety_widgets.dart';
 import '../widgets/vent_card.dart';
 import '../widgets/vent_widgets.dart';
 import 'post_screen.dart';
@@ -24,10 +27,16 @@ class HomeScreen extends StatefulWidget {
 
 class HomeScreenState extends State<HomeScreen> {
   final PostService _postService = PostService();
+  final ModerationService _moderationService = ModerationService();
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   List<PostModel> _posts = [];
+  Set<String> _blockedUserIds = {};
+  Set<String> _reportedKeys = {};
+  DocumentSnapshot<Map<String, dynamic>>? _lastDocument;
+  bool _hasMore = false;
   bool _isLoading = true;
+  bool _isLoadingMore = false;
   Mood? _selectedMood;
   FeedSort _sort = FeedSort.latest;
   bool _isSearching = false;
@@ -51,14 +60,25 @@ class HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     _loadPosts();
   }
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_hasMore || _isLoading || _isLoadingMore) return;
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 300) {
+      _loadMorePosts();
+    }
   }
 
   void _scrollToTop() {
@@ -189,12 +209,54 @@ class HomeScreenState extends State<HomeScreen> {
   void loadPosts() => _loadPosts();
 
   Future<void> _loadPosts() async {
-    setState(() => _isLoading = true);
-    final posts = await _postService.getPosts();
+    setState(() {
+      _isLoading = true;
+      _isLoadingMore = false;
+    });
+
+    final results = await Future.wait([
+      _moderationService.getBlockedUserIds(),
+      _moderationService.getReportedKeys(),
+    ]);
+    final blockedIds = results[0];
+    final reportedKeys = results[1];
+
+    final page = await _postService.getPostsPage(
+      blockedUserIds: blockedIds,
+      reportedKeys: reportedKeys,
+    );
     if (!mounted) return;
     setState(() {
-      _posts = posts;
+      _blockedUserIds = blockedIds;
+      _reportedKeys = reportedKeys;
+      _posts = page.posts;
+      _lastDocument = page.lastDocument;
+      _hasMore = page.hasMore;
       _isLoading = false;
+      _refreshVisible();
+    });
+  }
+
+  Future<void> _loadMorePosts() async {
+    if (!_hasMore || _isLoadingMore || _lastDocument == null) return;
+    setState(() => _isLoadingMore = true);
+
+    final page = await _postService.getPostsPage(
+      startAfter: _lastDocument,
+      blockedUserIds: _blockedUserIds,
+      reportedKeys: _reportedKeys,
+    );
+    if (!mounted) return;
+
+    final existingIds = _posts.map((p) => p.id).toSet();
+    final newPosts =
+        page.posts.where((p) => !existingIds.contains(p.id)).toList();
+
+    setState(() {
+      _posts.addAll(newPosts);
+      _lastDocument = page.lastDocument ?? _lastDocument;
+      _hasMore = page.hasMore;
+      _isLoadingMore = false;
       _refreshVisible();
     });
   }
@@ -399,7 +461,8 @@ class HomeScreenState extends State<HomeScreen> {
                           isWide ? 32 : 100, // bottom padding for mobile bar
                         ),
                         itemCount: (visiblePosts.isEmpty ? 1 : visiblePosts.length) +
-                            (isWide ? 1 : 0),
+                            (isWide ? 1 : 0) +
+                            (_hasMore ? 1 : 0),
                         itemBuilder: (context, index) {
                           // Top "What's on your mind" card on desktop/wide screen
                           if (isWide && index == 0) {
@@ -407,10 +470,16 @@ class HomeScreenState extends State<HomeScreen> {
                           }
 
                           if (visiblePosts.isEmpty) {
-                            return _buildNoMatches();
+                            if (index == (isWide ? 1 : 0)) {
+                              return _buildNoMatches();
+                            }
+                            return _buildLoadMoreFooter();
                           }
 
                           final postIndex = isWide ? index - 1 : index;
+                          if (postIndex >= visiblePosts.length) {
+                            return _buildLoadMoreFooter();
+                          }
                           final post = visiblePosts[postIndex];
                           return _buildPostCard(post);
                         },
@@ -553,6 +622,37 @@ class HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildLoadMoreFooter() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Center(
+        child: _isLoadingMore
+            ? const SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  color: AppColors.accent,
+                  strokeWidth: 2.2,
+                ),
+              )
+            : TextButton.icon(
+                onPressed: _loadMorePosts,
+                icon: const Icon(
+                  Icons.expand_more_rounded,
+                  color: AppColors.accentLight,
+                ),
+                label: const Text(
+                  'Load more vents',
+                  style: TextStyle(
+                    color: AppColors.accentLight,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+
   Widget _buildPostCard(PostModel post) {
     return VentCard(
       post: post,
@@ -572,7 +672,74 @@ class HomeScreenState extends State<HomeScreen> {
       onEditTap: () => _editPost(post),
       onMoodTap: post.mood == null ? null : () => _setMoodFilter(post.mood),
       onSaveTap: () => _toggleSave(post),
+      onReportTap: () => _reportPost(post),
+      onBlockTap: () => _blockAuthor(post),
     );
+  }
+
+  Future<void> _reportPost(PostModel post) async {
+    final submission = await showReportSheet(context, targetLabel: 'vent');
+    if (submission == null || !mounted) return;
+
+    final result = await _moderationService.reportContent(
+      targetType: 'post',
+      postId: post.id,
+      targetUserId: post.userId,
+      reason: submission.reason,
+      details: submission.details,
+    );
+    if (!mounted) return;
+
+    if (result['success'] == true) {
+      setState(() {
+        _reportedKeys.add(post.id);
+        _posts.removeWhere((p) => p.id == post.id);
+        _refreshVisible();
+      });
+      showSafetySnackBar(
+        context,
+        result['message'] as String,
+        actionLabel: 'Block',
+        onAction: () => _blockAuthor(post, confirm: false),
+      );
+    } else {
+      showSafetySnackBar(
+        context,
+        result['message'] as String,
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _blockAuthor(PostModel post, {bool confirm = true}) async {
+    if (confirm) {
+      final confirmed = await showConfirmBlockDialog(
+        context,
+        username: post.username,
+      );
+      if (!confirmed || !mounted) return;
+    }
+
+    final ok = await _moderationService.blockUser(
+      targetUserId: post.userId,
+      username: post.username,
+    );
+    if (!mounted) return;
+
+    if (ok) {
+      setState(() {
+        _blockedUserIds.add(post.userId);
+        _posts.removeWhere((p) => p.userId == post.userId);
+        _refreshVisible();
+      });
+      showSafetySnackBar(context, 'Blocked ${post.username}.');
+    } else {
+      showSafetySnackBar(
+        context,
+        'Could not block user. Please try again.',
+        isError: true,
+      );
+    }
   }
 
   Future<void> _toggleSave(PostModel post) async {

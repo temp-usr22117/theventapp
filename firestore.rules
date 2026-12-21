@@ -1,0 +1,126 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidPostContent(content) {
+      return content is string && content.size() >= 10 && content.size() <= 500;
+    }
+
+    function isCounterStep(field) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([field])
+        && request.resource.data[field] is int
+        && request.resource.data[field] >= 0
+        && (
+          !(field in resource.data)
+            ? request.resource.data[field] == 1
+            : (request.resource.data[field] == resource.data[field] + 1
+               || request.resource.data[field] == resource.data[field] - 1)
+        );
+    }
+
+    // User profiles & private user subcollections
+    match /users/{userId} {
+      // Needed for registration duplicate-username check and profile display.
+      // Only non-PII fields (username, avatar) are stored here.
+      allow read: if true;
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && request.resource.data.username is string
+        && request.resource.data.username.size() >= 3
+        && request.resource.data.username.size() <= 30;
+      allow update: if isOwner(userId);
+      allow delete: if false;
+
+      match /saved/{postId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /blocked/{blockedUid} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /reported/{reportKey} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    // Vents / Posts
+    match /posts/{postId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && request.resource.data.user_id == request.auth.uid
+        && isValidPostContent(request.resource.data.content)
+        && request.resource.data.likes_count == 0
+        && (!('reply_count' in request.resource.data) || request.resource.data.reply_count == 0)
+        && (!('is_hidden' in request.resource.data) || request.resource.data.is_hidden == false);
+
+      allow update: if (
+        // Author editing vent content, mood, and edited timestamp
+        isOwner(resource.data.user_id)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['content', 'mood', 'edited_at'])
+          && isValidPostContent(request.resource.data.content)
+      ) || (
+        // Atomic like counter update (+1 / -1)
+        isSignedIn() && isCounterStep('likes_count')
+      ) || (
+        // Atomic reply counter update (+1 / -1)
+        isSignedIn() && isCounterStep('reply_count')
+      );
+
+      allow delete: if isOwner(resource.data.user_id);
+
+      match /likes/{likeUserId} {
+        allow read: if isSignedIn();
+        // Either the liker manages their own like, or the post author cleans up
+        // likes when deleting their post.
+        allow write: if isOwner(likeUserId);
+        allow delete: if isOwner(likeUserId)
+          || isOwner(get(/databases/$(database)/documents/posts/$(postId)).data.user_id);
+      }
+
+      match /replies/{replyId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn()
+          && request.resource.data.user_id == request.auth.uid
+          && request.resource.data.content is string
+          && request.resource.data.content.size() >= 1
+          && request.resource.data.content.size() <= 500;
+        allow update: if false;
+        // Reply author can delete their reply; post author can clean up replies
+        // when deleting the parent vent.
+        allow delete: if isOwner(resource.data.user_id)
+          || isOwner(get(/databases/$(database)/documents/posts/$(postId)).data.user_id);
+      }
+    }
+
+    // Content moderation reports: write-only for users, reviewed in Console/Admin
+    match /reports/{reportId} {
+      allow create: if isSignedIn()
+        && request.resource.data.reporter_id == request.auth.uid
+        && request.resource.data.target_type in ['post', 'reply']
+        && request.resource.data.post_id is string
+        && request.resource.data.target_user_id is string
+        && request.resource.data.reason is string
+        && request.resource.data.status == 'open'
+        && (!('details' in request.resource.data)
+            || (request.resource.data.details is string
+                && request.resource.data.details.size() <= 500));
+      allow read, update, delete: if false;
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

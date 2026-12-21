@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import '../models/mood.dart';
 import '../models/post_model.dart';
 import '../services/post_service.dart';
+import '../utils/safety_helper.dart';
 import '../widgets/mood_widgets.dart';
+import '../widgets/safety_widgets.dart';
 import '../theme/app_colors.dart';
 
 class PostScreen extends StatefulWidget {
@@ -28,7 +30,9 @@ class PostScreen extends StatefulWidget {
 class _PostScreenState extends State<PostScreen> {
   final _contentController = TextEditingController();
   final PostService _postService = PostService();
+  final PostRateLimiter _rateLimiter = PostRateLimiter();
   bool _isLoading = false;
+  bool _showSelfHarmBanner = false;
   int _charCount = 0;
   final int _maxChars = 500;
   Mood? _selectedMood;
@@ -43,6 +47,7 @@ class _PostScreenState extends State<PostScreen> {
       _contentController.text = post.content;
       _charCount = post.content.length;
       _selectedMood = post.mood;
+      _showSelfHarmBanner = SafetyHelper.containsSelfHarmSignal(post.content);
     }
   }
 
@@ -65,8 +70,55 @@ class _PostScreenState extends State<PostScreen> {
       return;
     }
 
+    if (SafetyHelper.containsPersonalInfo(content)) {
+      final postAnyway = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: AppColors.surfaceRaised,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Text(
+            'Personal info detected',
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          content: const Text(
+            'Your vent looks like it contains a phone number or email address. To keep everyone anonymous and safe, please avoid sharing personal contact details.',
+            style: TextStyle(color: AppColors.textSecondary, height: 1.45),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text(
+                'Edit',
+                style: TextStyle(color: AppColors.accent),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text(
+                'Post anyway',
+                style: TextStyle(color: AppColors.textSecondary),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (postAnyway != true || !mounted) return;
+    }
+
     if (_isEditing) {
       await _saveEdit(content);
+      return;
+    }
+
+    final cooldown = await _rateLimiter.remainingCooldown();
+    if (cooldown > Duration.zero) {
+      final seconds = cooldown.inSeconds + 1;
+      _showMessage('Please wait ${seconds}s before posting again.');
       return;
     }
 
@@ -77,9 +129,11 @@ class _PostScreenState extends State<PostScreen> {
       mood: _selectedMood,
     );
 
+    if (!mounted) return;
     setState(() => _isLoading = false);
 
     if (result['success']) {
+      await _rateLimiter.recordPost();
       _showMessage('Vent posted successfully!');
       await Future.delayed(const Duration(seconds: 1));
       if (mounted) Navigator.pop(context);
@@ -244,6 +298,13 @@ class _PostScreenState extends State<PostScreen> {
                 ),
                 const SizedBox(height: 20),
 
+                if (_showSelfHarmBanner) ...[
+                  SelfHarmSupportBanner(
+                    onGetHelp: () => showSupportResourcesDialog(context),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+
                 // Text Field
                 Expanded(
                   child: TextField(
@@ -284,6 +345,8 @@ class _PostScreenState extends State<PostScreen> {
                     onChanged: (value) {
                       setState(() {
                         _charCount = value.length;
+                        _showSelfHarmBanner =
+                            SafetyHelper.containsSelfHarmSignal(value);
                       });
                     },
                   ),
