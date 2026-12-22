@@ -106,24 +106,40 @@ class SavedScreenState extends State<SavedScreen> {
     }
   }
 
+  final Set<String> _likingPostIds = {};
+
   Future<void> _toggleLike(PostModel post) async {
+    if (_likingPostIds.contains(post.id)) return;
+    _likingPostIds.add(post.id);
+
     final previousIsLiked = post.isLiked;
     final previousLikesCount = post.likesCount;
+    final targetLiked = !previousIsLiked;
 
     setState(() {
-      post.isLiked = !post.isLiked;
-      post.likesCount += post.isLiked ? 1 : -1;
+      post.isLiked = targetLiked;
+      post.likesCount =
+          (previousLikesCount + (targetLiked ? 1 : -1)).clamp(0, 1 << 30);
     });
 
-    final isNowLiked = await _postService.toggleLike(post);
+    final isNowLiked = await _postService.toggleLike(
+      post,
+      targetLiked: targetLiked,
+    );
+    _likingPostIds.remove(post.id);
     if (!mounted) return;
 
-    setState(() {
-      post.isLiked = isNowLiked;
-      if (isNowLiked == previousIsLiked) {
+    if (isNowLiked != targetLiked) {
+      setState(() {
+        post.isLiked = previousIsLiked;
         post.likesCount = previousLikesCount;
-      }
-    });
+      });
+      showSafetySnackBar(
+        context,
+        'Could not update like. Please try again.',
+        isError: true,
+      );
+    }
   }
 
   /// Un-saving removes the vent from this list right away, with Undo.
@@ -187,6 +203,18 @@ class SavedScreenState extends State<SavedScreen> {
         backgroundColor: AppColors.background,
         elevation: 0,
         automaticallyImplyLeading: false,
+        leading: isWide
+            ? null
+            : IconButton(
+                icon: const Icon(
+                  Icons.menu_rounded,
+                  color: AppColors.textPrimary,
+                ),
+                tooltip: 'Open menu',
+                onPressed: () {
+                  Scaffold.of(context).openDrawer();
+                },
+              ),
         title: const Text(
           'Saved',
           style: TextStyle(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'report_bug_screen.dart';
 import '../theme/app_colors.dart';
+import '../widgets/app_logo.dart';
 import '../widgets/safety_widgets.dart';
 
 class AboutScreen extends StatelessWidget {
@@ -42,8 +43,6 @@ class AboutScreen extends StatelessWidget {
 
             // App Logo
             Container(
-              width: 100,
-              height: 100,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(24),
                 boxShadow: [
@@ -54,13 +53,7 @@ class AboutScreen extends StatelessWidget {
                   ),
                 ],
               ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(24),
-                child: Image.asset(
-                  'assets/images/logo.png',
-                  fit: BoxFit.cover,
-                ),
-              ),
+              child: const AppLogo(size: 100),
             ),
             const SizedBox(height: 16),
 

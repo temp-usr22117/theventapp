@@ -391,10 +391,14 @@ class PostService {
     }
   }
 
-  Future<bool> toggleLike(PostModel post) async {
+  /// Sets the like state for [post] idempotently to [targetLiked].
+  /// Returns [targetLiked] on success, or `!targetLiked` if the write failed
+  /// so callers can reliably roll back optimistic UI updates.
+  Future<bool> toggleLike(PostModel post, {bool? targetLiked}) async {
+    final desired = targetLiked ?? !post.isLiked;
     try {
       final uid = await _getCurrentUserId();
-      if (uid == null) return post.isLiked;
+      if (uid == null) return !desired;
 
       final postRef = _db.collection('posts').doc(post.id);
       final likeRef = postRef.collection('likes').doc(uid);
@@ -403,23 +407,33 @@ class PostService {
         final likeSnap = await tx.get(likeRef);
         final postSnap = await tx.get(postRef);
 
-        final currentLikes = (postSnap.data()?['likes_count'] ?? 0) as int;
+        final currentLikes =
+            (postSnap.data()?['likes_count'] as num?)?.toInt() ?? 0;
 
-        if (likeSnap.exists) {
-          tx.delete(likeRef);
-          tx.update(postRef, {'likes_count': (currentLikes - 1).clamp(0, 1 << 30)});
+        if (desired) {
+          if (!likeSnap.exists) {
+            tx.set(likeRef, {
+              'user_id': uid,
+              'created_at': FieldValue.serverTimestamp(),
+            });
+            if (postSnap.exists) {
+              tx.update(postRef, {'likes_count': currentLikes + 1});
+            }
+          }
         } else {
-          tx.set(likeRef, {
-            'user_id': uid,
-            'created_at': FieldValue.serverTimestamp(),
-          });
-          tx.update(postRef, {'likes_count': currentLikes + 1});
+          if (likeSnap.exists) {
+            tx.delete(likeRef);
+            // Avoid writing 0 -> 0 (rejected by strict ±1 counter rules).
+            if (postSnap.exists && currentLikes > 0) {
+              tx.update(postRef, {'likes_count': currentLikes - 1});
+            }
+          }
         }
       });
 
-      return !post.isLiked;
+      return desired;
     } catch (_) {
-      return post.isLiked;
+      return !desired;
     }
   }
 

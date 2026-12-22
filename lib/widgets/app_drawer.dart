@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../utils/avatar_helper.dart';
 import '../theme/app_colors.dart';
+import 'app_logo.dart';
 
 class AppDrawer extends StatelessWidget {
   final int currentIndex;
@@ -37,11 +38,7 @@ class AppDrawer extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
               child: Row(
                 children: [
-                  Image.asset(
-                    'assets/images/logo.png',
-                    width: 36,
-                    height: 36,
-                  ),
+                  const AppLogo(size: 38),
                   const SizedBox(width: 12),
                   const Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

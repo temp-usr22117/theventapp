@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../utils/avatar_helper.dart';
 import '../theme/app_colors.dart';
+import 'app_logo.dart';
 
 class DesktopSidebar extends StatelessWidget {
   final int currentIndex;
@@ -65,11 +66,7 @@ class DesktopSidebar extends StatelessWidget {
                     Expanded(
                       child: Row(
                         children: [
-                          Image.asset(
-                            'assets/images/logo.png',
-                            width: 32,
-                            height: 32,
-                          ),
+                          const AppLogo(size: 34),
                           const SizedBox(width: 10),
                           const Expanded(
                             child: Column(

@@ -29,7 +29,9 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
   List<ReplyModel> _replies = [];
   bool _isLoadingReplies = true;
   bool _isSubmittingReply = false;
+  bool _isLiking = false;
   bool _showSelfHarmBanner = false;
+  double _swipeDragDx = 0;
   late int _likesCount;
 
   @override
@@ -156,27 +158,37 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
   }
 
   Future<void> _likePost() async {
+    if (_isLiking) return;
+    _isLiking = true;
+
     final previousIsLiked = widget.post.isLiked;
     final previousLikesCount = _likesCount;
+    final targetLiked = !previousIsLiked;
 
     // Update UI instantly
     setState(() {
-      widget.post.isLiked = !widget.post.isLiked;
-      _likesCount += widget.post.isLiked ? 1 : -1;
+      widget.post.isLiked = targetLiked;
+      _likesCount =
+          (previousLikesCount + (targetLiked ? 1 : -1)).clamp(0, 1 << 30);
       widget.post.likesCount = _likesCount;
     });
 
     // Sync with database
-    final isNowLiked = await _postService.toggleLike(widget.post);
+    final isNowLiked = await _postService.toggleLike(
+      widget.post,
+      targetLiked: targetLiked,
+    );
+    _isLiking = false;
+    if (!mounted) return;
 
-    // Update with real DB result
-    setState(() {
-      widget.post.isLiked = isNowLiked;
-      if (isNowLiked == previousIsLiked) {
+    if (isNowLiked != targetLiked) {
+      setState(() {
+        widget.post.isLiked = previousIsLiked;
         _likesCount = previousLikesCount;
         widget.post.likesCount = previousLikesCount;
-      }
-    });
+      });
+      _showMessage('Could not update like. Please try again.');
+    }
   }
 
   Future<void> _submitReply() async {
@@ -340,7 +352,22 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: (_) => _swipeDragDx = 0,
+      onHorizontalDragUpdate: (details) {
+        _swipeDragDx += details.delta.dx;
+      },
+      onHorizontalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        final isSwipeRight = velocity > 300 || _swipeDragDx > 80;
+        _swipeDragDx = 0;
+        if (isSwipeRight && Navigator.canPop(context)) {
+          Navigator.pop(context);
+        }
+      },
+      onHorizontalDragCancel: () => _swipeDragDx = 0,
+      child: Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -778,6 +805,7 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
         ],
       ),
     ),
+  ),
   ),
 );
   }

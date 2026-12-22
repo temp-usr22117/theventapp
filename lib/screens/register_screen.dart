@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/auth_service.dart';
 import '../theme/app_colors.dart';
+import '../widgets/app_logo.dart';
 import '../widgets/safety_widgets.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -465,11 +466,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Image.asset(
-                      'assets/images/logo.png',
-                      width: 68,
-                      height: 68,
-                    ),
+                    const AppLogo(size: 68),
                     const SizedBox(height: 10),
                     const Text(
                       'TheVent',
@@ -511,11 +508,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Image.asset(
-                      'assets/images/logo.png',
-                      width: 80,
-                      height: 80,
-                    ),
+                    const AppLogo(size: 80),
                     const SizedBox(height: 12),
                     const Text(
                       'TheVent',

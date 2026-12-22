@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:theventapp/widgets/app_logo.dart';
 import 'package:theventapp/widgets/floating_nav_bar.dart';
 
 void main() {
-  testWidgets('ModernFloatingNavBar renders and handles taps', (WidgetTester tester) async {
+  testWidgets('ModernFloatingNavBar shows only Home, Post, and Profile',
+      (WidgetTester tester) async {
     int selectedTab = 0;
     bool postTapped = false;
 
@@ -27,16 +29,11 @@ void main() {
       ),
     );
 
-    // Verify Home, Saved, Post, Profile are present
+    // Only Home, Post, and Profile should appear; Saved moved to the drawer.
     expect(find.text('Home'), findsOneWidget);
-    expect(find.text('Saved'), findsOneWidget);
+    expect(find.text('Saved'), findsNothing);
     expect(find.text('Post'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
-
-    // Tap Saved
-    await tester.tap(find.text('Saved'));
-    await tester.pumpAndSettle();
-    expect(selectedTab, 1);
 
     // Tap Profile
     await tester.tap(find.text('Profile'));
@@ -54,7 +51,8 @@ void main() {
     expect(postTapped, isTrue);
   });
 
-  testWidgets('ModernFloatingNavBar handles horizontal sliding gestures', (WidgetTester tester) async {
+  testWidgets('ModernFloatingNavBar handles horizontal sliding gestures',
+      (WidgetTester tester) async {
     int selectedTab = 0;
     bool postTapped = false;
 
@@ -107,15 +105,45 @@ void main() {
 
     expect(selectedTab, 0);
 
-    // Slide onto the Post slot (third of four) and release
-    final postSlot = Offset(center.dx + 40, center.dy);
+    // Slide onto the center Post slot and release
     final gestureCenter = await tester.startGesture(leftOrigin);
     await tester.pump();
-    await gestureCenter.moveTo(postSlot);
+    await gestureCenter.moveTo(center);
     await tester.pumpAndSettle();
     await gestureCenter.up();
     await tester.pumpAndSettle();
 
     expect(postTapped, isTrue);
+  });
+
+  testWidgets('ModernFloatingNavBar hides active pill while on Saved tab',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          bottomNavigationBar: ModernFloatingNavBar(
+            currentIndex: 1, // Saved (drawer-only)
+            onTabSelected: (_) {},
+            onPostTap: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(AnimatedPositioned), findsNothing);
+  });
+
+  testWidgets('AppLogo clips logo image with rounded corners',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: AppLogo(size: 40),
+        ),
+      ),
+    );
+
+    final clip = tester.widget<ClipRRect>(find.byType(ClipRRect));
+    expect(clip.borderRadius, BorderRadius.circular(40 * 0.24));
   });
 }
