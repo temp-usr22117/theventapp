@@ -83,7 +83,7 @@ class AboutScreen extends StatelessWidget {
                 ),
               ),
               child: const Text(
-                'Version 1.5.0',
+                'Version 1.5.1',
                 style: TextStyle(
                   color: AppColors.accent,
                   fontSize: 12,
