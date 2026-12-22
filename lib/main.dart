@@ -158,14 +158,12 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
-  // Tabs: 0 Home, 1 Saved, 2 Profile, 3 About, 4 Report Bug.
-  // On mobile, 0-2 are swipeable pages; 3-4 are pushed as routes.
+  // Tabs: 0 Home, 1 Saved (drawer / sidebar only), 2 Profile, 3 About, 4 Report Bug.
   static const int _savedTab = 1;
   static const int _lastPageTab = 2;
 
   int _currentIndex = 0;
   bool _isSidebarCollapsed = false;
-  late final PageController _pageController;
   final GlobalKey<HomeScreenState> _homeKey = GlobalKey<HomeScreenState>();
   final GlobalKey<SavedScreenState> _savedKey = GlobalKey<SavedScreenState>();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -174,13 +172,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _pageController = PageController(initialPage: _currentIndex);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _pageController.dispose();
     super.dispose();
   }
 
@@ -217,11 +213,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     if (index <= _lastPageTab) {
       if (_currentIndex == index) return;
       setState(() => _currentIndex = index);
-      _pageController.animateToPage(
-        index,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
-      );
       if (index == 0) {
         _homeKey.currentState?.loadPosts();
       } else if (index == _savedTab) {
@@ -238,15 +229,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     SessionService().recordActivity();
     await Navigator.pushNamed(context, '/post');
     if (!mounted) return;
-    // If user was on Profile tab when posting, transition back to Home to see the post
+    // If user was on Saved or Profile tab when posting, return to Home to see the post
     if (_currentIndex != 0) {
-      if (!Responsive.isWide(context)) {
-        _pageController.animateToPage(
-          0,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOutCubic,
-        );
-      }
       setState(() => _currentIndex = 0);
     }
     _homeKey.currentState?.loadPosts();
@@ -346,8 +330,13 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     }
 
     // Mobile layout
+    // On the Home feed, allow swiping right from anywhere on the screen to
+    // open the left hamburger menu (and swiping left on the drawer closes it).
     return Scaffold(
       key: _scaffoldKey,
+      drawerEdgeDragWidth: _currentIndex == 0
+          ? MediaQuery.of(context).size.width
+          : 24.0,
       drawer: AppDrawer(
         currentIndex: _currentIndex,
         onTabSelected: _onTabSelected,
@@ -355,17 +344,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         onLogout: _showLogoutDialog,
       ),
       extendBody: true,
-      body: PageView(
-        controller: _pageController,
-        physics: const BouncingScrollPhysics(),
-        onPageChanged: (index) {
-          // Swiping onto Saved refreshes it (taps already refresh in
-          // _onTabSelected, which sets _currentIndex before animating).
-          if (index == _savedTab && _currentIndex != _savedTab) {
-            _savedKey.currentState?.loadSaved();
-          }
-          setState(() => _currentIndex = index);
-        },
+      body: IndexedStack(
+        index: _currentIndex > _lastPageTab ? 0 : _currentIndex,
         children: [
           HomeScreen(key: _homeKey, onPostTap: _onPostTap),
           SavedScreen(key: _savedKey),

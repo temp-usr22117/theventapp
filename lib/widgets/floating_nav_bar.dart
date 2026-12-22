@@ -7,11 +7,11 @@ import '../theme/app_colors.dart';
 ///
 /// Features:
 /// - Rounded pill/capsule shape with glassmorphism (BackdropFilter blur)
-/// - 4 slots: Home, Saved, Post (create a new vent), and Profile
+/// - 3 slots: Home, Post (centered & highlighted), and Profile
 /// - Interactive sliding gesture: users can slide/drag their finger across the bar
 ///   to smoothly navigate between tabs with haptic feedback
 /// - Animated sliding indicator pill that glides behind the active tab
-/// - Center prominent gradient button for creating a new post
+/// - Center prominent highlighted button for creating a new post
 class ModernFloatingNavBar extends StatefulWidget {
   final int currentIndex;
   final ValueChanged<int> onTabSelected;
@@ -30,15 +30,12 @@ class ModernFloatingNavBar extends StatefulWidget {
 
 class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
     with SingleTickerProviderStateMixin {
-  /// Tab index shown in each slot, left to right; null is the Post button.
-  /// Tabs: 0 = Home, 1 = Saved, 2 = Profile.
-  static const List<int?> _slotTabs = [0, 1, null, 2];
-  static const int _postSlot = 2;
+  /// Tab index shown in each slot, left to right; null is the center Post button.
+  /// Tabs: 0 = Home, 2 = Profile (Saved lives in the hamburger menu only).
+  static const List<int?> _slotTabs = [0, null, 2];
+  static const int _postSlot = 1;
 
-  static int _slotOfTab(int tab) {
-    final slot = _slotTabs.indexOf(tab);
-    return slot == -1 ? 0 : slot;
-  }
+  static int _slotOfTab(int tab) => _slotTabs.indexOf(tab);
 
   /// Slot currently under the finger while dragging.
   int? _hoveredIndex;
@@ -80,8 +77,9 @@ class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
 
   @override
   Widget build(BuildContext context) {
-    // Effective active tab for the sliding indicator (0 Home, 1 Saved, 2 Profile)
+    // Active tab for the sliding indicator (0 Home, 2 Profile; -1 when on Saved)
     final activeTab = widget.currentIndex;
+    final activeSlot = _slotOfTab(activeTab);
 
     return Align(
       alignment: Alignment.bottomCenter,
@@ -146,24 +144,25 @@ class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
                       alignment: Alignment.center,
                       children: [
                         // Animated sliding indicator pill behind the active tab
-                        AnimatedPositioned(
-                          duration: const Duration(milliseconds: 280),
-                          curve: Curves.easeOutCubic,
-                          left: _slotOfTab(activeTab) * itemWidth + 6.0,
-                          top: 8.0,
-                          bottom: 8.0,
-                          width: itemWidth - 12.0,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: AppColors.accent.withValues(alpha: 0.18),
-                              borderRadius: BorderRadius.circular(26),
-                              border: Border.all(
-                                color: AppColors.accent.withValues(alpha: 0.4),
-                                width: 1.0,
+                        if (activeSlot >= 0)
+                          AnimatedPositioned(
+                            duration: const Duration(milliseconds: 280),
+                            curve: Curves.easeOutCubic,
+                            left: activeSlot * itemWidth + 6.0,
+                            top: 8.0,
+                            bottom: 8.0,
+                            width: itemWidth - 12.0,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: AppColors.accent.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(26),
+                                border: Border.all(
+                                  color: AppColors.accent.withValues(alpha: 0.4),
+                                  width: 1.0,
+                                ),
                               ),
                             ),
                           ),
-                        ),
 
                         // Navigation Items Row
                         Row(
@@ -184,36 +183,20 @@ class _ModernFloatingNavBarState extends State<ModernFloatingNavBar>
                               ),
                             ),
 
-                            // 2. Saved Tab
-                            Expanded(
-                              child: _buildNavItem(
-                                index: 1,
-                                label: 'Saved',
-                                icon: Icons.bookmark_border_rounded,
-                                activeIcon: Icons.bookmark_rounded,
-                                isSelected: activeTab == 1,
-                                isHovered: _isDragging && _hoveredIndex == 1,
-                                onTap: () {
-                                  HapticFeedback.lightImpact();
-                                  widget.onTabSelected(1);
-                                },
-                              ),
-                            ),
-
-                            // 3. Post Action Button
+                            // 2. Center Post Action Button
                             Expanded(
                               child: _buildCenterPostButton(),
                             ),
 
-                            // 4. Profile Tab
+                            // 3. Profile Tab
                             Expanded(
                               child: _buildNavItem(
-                                index: 3,
+                                index: 2,
                                 label: 'Profile',
                                 icon: Icons.person_outline_rounded,
                                 activeIcon: Icons.person_rounded,
                                 isSelected: activeTab == 2,
-                                isHovered: _isDragging && _hoveredIndex == 3,
+                                isHovered: _isDragging && _hoveredIndex == 2,
                                 onTap: () {
                                   HapticFeedback.lightImpact();
                                   widget.onTabSelected(2);

@@ -8,6 +8,7 @@ import '../services/post_service.dart';
 import '../utils/avatar_helper.dart';
 import '../utils/feed_query.dart';
 import '../utils/responsive.dart';
+import '../widgets/app_logo.dart';
 import '../widgets/feed_controls.dart';
 import '../widgets/mood_widgets.dart';
 import '../widgets/safety_widgets.dart';
@@ -261,25 +262,41 @@ class HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  // Toggle like instantly on home screen
+  final Set<String> _likingPostIds = {};
+
+  // Toggle like instantly on home screen with safe rollback on error
   Future<void> _toggleLike(PostModel post) async {
+    if (_likingPostIds.contains(post.id)) return;
+    _likingPostIds.add(post.id);
+
     final previousIsLiked = post.isLiked;
     final previousLikesCount = post.likesCount;
+    final targetLiked = !previousIsLiked;
 
     setState(() {
-      post.isLiked = !post.isLiked;
-      post.likesCount += post.isLiked ? 1 : -1;
+      post.isLiked = targetLiked;
+      post.likesCount =
+          (previousLikesCount + (targetLiked ? 1 : -1)).clamp(0, 1 << 30);
     });
 
-    final isNowLiked = await _postService.toggleLike(post);
+    final isNowLiked = await _postService.toggleLike(
+      post,
+      targetLiked: targetLiked,
+    );
+    _likingPostIds.remove(post.id);
     if (!mounted) return;
 
-    setState(() {
-      post.isLiked = isNowLiked;
-      if (isNowLiked == previousIsLiked) {
+    if (isNowLiked != targetLiked) {
+      setState(() {
+        post.isLiked = previousIsLiked;
         post.likesCount = previousLikesCount;
-      }
-    });
+      });
+      showSafetySnackBar(
+        context,
+        'Could not update like. Please try again.',
+        isError: true,
+      );
+    }
   }
 
   String _timeAgo(DateTime dateTime) {
@@ -358,12 +375,8 @@ class HomeScreenState extends State<HomeScreen> {
               ),
               title: Row(
                 children: [
-                  Image.asset(
-                    'assets/images/logo.png',
-                    width: 30,
-                    height: 30,
-                  ),
-                  const SizedBox(width: 8),
+                  const AppLogo(size: 32),
+                  const SizedBox(width: 10),
                   const Text(
                     'TheVent',
                     style: TextStyle(
